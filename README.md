@@ -1,130 +1,267 @@
 # Fanta-db
 
-<!--- These are examples. See https://shields.io for others or to customize this set of shields. You might want to include dependencies, project status and licence info here --->
 ![GitHub repo size](https://img.shields.io/github/repo-size/kagedani/fanta-db)
 ![GitHub contributors](https://img.shields.io/github/contributors/kagedani/fanta-db)
 ![GitHub stars](https://img.shields.io/github/stars/kagedani/fanta-db?style=social)
 ![GitHub forks](https://img.shields.io/github/forks/kagedani/fanta-db?style=social)
-![Twitter Follow](https://img.shields.io/twitter/follow/kagedani?style=social)
 
-Fanta db is a `lightweight process` to import into a local docker postgreSQL `statistics for italian fantasy football of the last N seasons`.
-Additional line of information text about what the project does. Your introduction should be around 2 or 3 sentences. Don't go overboard, people won't read it.
+Applicazione per la storicizzazione e la navigazione delle statistiche di Serie A per il fantacalcio italiano.
 
-## Prerequisites
+Scarica automaticamente i dati delle ultime stagioni da [fantacalcio.it](https://www.fantacalcio.it), li persiste in PostgreSQL ed espone una REST API FastAPI con un frontend Angular per la consultazione.
 
-Before you begin, ensure you have met the following requirements:
-<!--- These are just example requirements. Add, duplicate or remove as required --->
-* You have installed the latest version of [Docker](https://www.docker.com/) and [Docker Compose](https://docs.docker.com/compose/)
-* You have installed the latest version of [Conda](https://docs.conda.io/en/latest/) or [Miniconda](https://docs.conda.io/projects/miniconda/en/latest/)
-* You have installed at least Python 3.6
-* You have a `Windows/Linux` machine. On Mac this is not tested
-* You have an official account on [Leghe Fantacalcio](www.fantacalcio.it)
+---
 
-Nevertheless, if you are not interested in getting your hands dirty into the app code, you can just launch everything as a docker compose file, so the only requirements needed in this case is:
-* [Docker](https://www.docker.com/) and [Docker Compose](https://docs.docker.com/compose/)
+## Architettura
 
-## Fanta db setup
-
-To start the setup you need to clone the repository: 
 ```
+┌─────────────────┐     HTTP      ┌──────────────────┐     SQL      ┌──────────────┐
+│  Frontend        │ ──────────── │   FastAPI (API)   │ ──────────── │  PostgreSQL  │
+│  Angular + nginx │   /api/*     │   port 8000       │              │  port 5432   │
+│  port 80         │              └──────────────────┘              └──────────────┘
+└─────────────────┘
+        │
+        └── nginx proxy: /api/* → fanta-api:8000
+```
+
+**Stack:**
+- **Frontend:** Angular 17+ · Angular Material · Signals · nginx
+- **Backend:** Python 3.11 · FastAPI · SQLAlchemy 2.0 · Pydantic v2
+- **Database:** PostgreSQL 15
+- **Infrastruttura:** Docker · Docker Compose
+
+---
+
+## Prerequisiti
+
+- [Docker](https://www.docker.com/) e [Docker Compose](https://docs.docker.com/compose/) (per esecuzione containerizzata)
+- [Python 3.11](https://www.python.org/) e [Conda/Miniconda](https://docs.conda.io/en/latest/) (per sviluppo locale)
+- Un account su [fantacalcio.it](https://www.fantacalcio.it) per scaricare i dati
+
+---
+
+## Setup rapido (Docker Compose)
+
+### 1. Clona il repository
+
+```bash
 git clone https://github.com/kagedani/fanta-db.git
+cd fanta-db
 ```
 
-### Local Setup
+### 2. Configura le variabili d'ambiente
 
-Open the source folder of the project using your favourite IDE (Visual Studio and Pycharm are my favourites).
-
-Create the conda environment starting from the env file `env.yml` located in the project source folder
+```bash
+cp .env.example .env
 ```
-conda env create -f env.yml -n <env-name>
+
+Modifica `.env` con i tuoi valori:
+
+```dotenv
+FANTA_USERNAME=tuo_username_fantacalcio
+FANTA_PSW=tua_password_fantacalcio
+API_KEY_PRIVATE=una-chiave-segreta-robusta
+DB_USER=fanta_db_username
+DB_PASSWORD=fanta_db_password
 ```
-At this point the only thing you need is to create a configuration in your IDE to exploit the conda env created and define a couple of env vars (as described in the next section).
 
-### Docker compose setup 
+### 3. Avvia lo stack completo
 
-You need to do absolutely nothing except running
-
-```
+```bash
+cd docker-compose/all
 docker compose up -d
 ```
 
-in the `docker-compose/all`. Then you can access the database that keeps running. 
-*N.B.* You need to change the env variables `FANTA_USERNAME` and `FANTA_PSW` in the docker compose file to insert your personal account to access [Fantacalcio Site](www.fantacalcio.it).
+Dopo l'avvio sono disponibili:
 
-## Using Fanta db
+| Servizio | URL |
+|---------|-----|
+| Frontend Angular | http://localhost |
+| API REST (docs Swagger) | http://localhost:8000/docs |
+| API REST (docs ReDoc) | http://localhost:8000/redoc |
+| PostgreSQL | localhost:5432 |
 
-To use Fanta db, follow these steps:
+### 4. Importa i dati
 
-* Change directory to docker-compose/database and launch the postgreSQL with:
+Con tutto in esecuzione, avvia l'import di tutte le stagioni tramite l'endpoint privato:
+
+```bash
+curl -X POST http://localhost:8000/api/private/import/all \
+  -H "X-API-Key: <tua-API_KEY_PRIVATE>"
 ```
+
+Oppure importa una singola stagione (senza autenticazione):
+
+```bash
+curl -X POST http://localhost:8000/api/public/import/season/2425
+```
+
+> L'import avviene in background. Controlla i log con `docker logs dc-fanta-api -f`.
+
+---
+
+## Avvio solo del database
+
+Per sviluppo locale, puoi avviare solo PostgreSQL:
+
+```bash
+cd docker-compose/database
 docker compose up -d
 ```
 
-Once launched, you can just run the main.py file located into the `build` folder.
+---
 
-### Configurations
+## Sviluppo locale (senza Docker)
 
-The base configurations for the application are: 
-```python
-ENV = "default"
-APP_NAME = "fanta-db-23"
-EMPTY_STRING = ""
-APP_EXEC_ID = EMPTY_STRING
-MAX_CONNECT_TIMEOUT = 30
-MAX_RESPONSE_TIMEOUT = 30
-FANTACALCIO_IT_ENDPOINT = "https://www.fantacalcio.it"
-FANTACALCIO_IT_LOGIN_PATH = "/api/v1/User/login"
-FANTACALCIO_IT_DOWNLOAD_PATH = "/api/v1/Excel/stats/{SEASON}/1"
-FANTACALCIO_IT_DOWNLOAD_CONFIG = {
-    "2324": "18",
-    "2223": "17",
-    "2122": "16",
-    "2021": "15"
-}
-USERNAME = os.getenv("FANTA_USERNAME") or "default"
-PSW = os.getenv("FANTA_PSW") or "default"
-LOG_CONFIG = {
-    "default": {
-        "file_level": "INFO",
-        "file_path": f"./src/log/{APP_NAME}.json",
-        "console_level": "DEBUG"
-    }
-}
-SQLALCHEMY_DATABASE_URI = f"postgresql+psycopg2://fanta_db_username:fanta_db_password@{os.getenv('DB_HOST')}/fanta_db"
-SESSION_MAKER = None
+### Setup ambiente Python
+
+```bash
+conda env create -f env.yaml -n fanta-db
+conda activate fanta-db
 ```
 
-As you can see, `DB_HOST`, `FANTA_USERNAME` and `FANTA_PSW` are taken from the env, so to use the application you need to export these values as environments variables.
-`DB_HOST` just need to be equal to 'localhost' if you prefer to run the app locally without exploit the docker compose complete file.
+### Avvia l'API
 
-## Next features
+Con il database già in esecuzione (Docker o locale):
 
-- [x] Single docker compose to run everything
-- [ ] Test coverage
+```bash
+cd build
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
 
-## Contributing to Fanta db
-<!--- If your README is long or you have some specific process or steps you want contributors to follow, consider creating a separate CONTRIBUTING.md file--->
-To contribute to Fanta db, follow these steps:
+La Swagger UI è disponibile su http://localhost:8000/docs.
 
-1. Fork this repository.
-2. Create a branch: `git checkout -b <branch_name>`.
-3. Make your changes and commit them: `git commit -m '<commit_message>'`
-4. Push to the original branch: `git push origin <project_name>/<location>`
-5. Create the pull request.
+---
 
-Alternatively see the GitHub documentation on [creating a pull request](https://help.github.com/en/github/collaborating-with-issues-and-pull-requests/creating-a-pull-request).
+## Eseguire i test
 
-## Contributors
+I test usano SQLite in-memory — non è necessaria alcuna connessione al database.
 
-Thanks to the following people who have contributed to this project:
+```bash
+cd build
+pytest
+```
 
-* [@kagedani](https://github.com/kagedani) 📖
+Output verbose con dettaglio per ogni test:
 
-## Contact
+```bash
+pytest -v
+```
 
-If you want to contact me you can reach me at daniele.uboldi.job@gmail.com.
+Esegui solo una categoria di test:
 
-## License
-<!--- If you're not sure which open license to use see https://choosealicense.com/--->
+```bash
+pytest tests/test_player_service.py     # unit test sui service
+pytest tests/test_formation_service.py  # logica formazioni
+pytest tests/test_routers_players.py    # endpoint /players
+pytest tests/test_routers_seasons.py    # endpoint /seasons e /formations
+pytest tests/test_routers_import.py     # endpoint import + auth
+pytest tests/test_import_service.py     # ETL con mock esterni
+```
 
-This project uses the following license: [MIT License](https://choosealicense.com/licenses/mit/).
+---
+
+## API — Endpoint principali
+
+### Pubblici (nessuna autenticazione)
+
+| Metodo | Path | Descrizione |
+|--------|------|-------------|
+| `GET` | `/api/public/players` | Lista giocatori (filtri: season, role, team, name) |
+| `GET` | `/api/public/players/{id}` | Storico giocatore su tutte le stagioni |
+| `GET` | `/api/public/seasons` | Stagioni disponibili con conteggio giocatori |
+| `GET` | `/api/public/seasons/{season}/rankings` | Classifica per stagione e ruolo |
+| `GET` | `/api/public/seasons/{season}/teams` | Squadre presenti in una stagione |
+| `GET` | `/api/public/seasons/{season}/formations` | Formazione ideale (parametro: `module`) |
+| `POST` | `/api/public/import/season/{season}` | Avvia import di una singola stagione |
+| `GET` | `/health` | Health check |
+
+**Moduli tattici disponibili:** `4-4-2`, `4-3-3`, `3-5-2`, `3-4-3`, `5-3-2`, `4-5-1`, `5-4-1`, `4-2-3-1`
+
+**Stagioni disponibili:** `2021`, `2122`, `2223`, `2324`, `2425`
+
+### Privati (richiede header `X-API-Key`)
+
+| Metodo | Path | Descrizione |
+|--------|------|-------------|
+| `POST` | `/api/private/import/all` | Avvia import di tutte le stagioni |
+
+---
+
+## Struttura del progetto
+
+```
+fanta-db/
+├── build/                      # Applicazione Python
+│   ├── pytest.ini
+│   ├── app/                    # FastAPI
+│   │   ├── main.py             # App entry point, CORS, lifespan
+│   │   ├── config.py           # Configurazione (Pydantic Settings)
+│   │   ├── database.py         # Engine SQLAlchemy
+│   │   ├── dependencies.py     # get_db, require_api_key
+│   │   ├── models/             # ORM SQLAlchemy 2.0
+│   │   ├── schemas/            # Pydantic v2 request/response
+│   │   ├── routers/
+│   │   │   ├── public/         # Endpoint senza autenticazione
+│   │   │   └── private/        # Endpoint protetti da API key
+│   │   ├── services/           # Logica business (player, formation, import ETL)
+│   │   └── utils/              # HTTP client, conversione Excel, logging
+│   ├── files/                  # Excel scaricati durante l'import (runtime)
+│   └── tests/                  # Test suite (pytest + SQLite in-memory)
+├── frontend/                   # Angular (in sviluppo)
+│   ├── Dockerfile              # Multi-stage build + nginx
+│   └── nginx.conf              # Reverse proxy verso API
+├── docker-compose/
+│   ├── all/                    # Stack completo (DB + API + FE)
+│   │   ├── docker-compose.yaml
+│   │   └── Dockerfile          # Immagine FastAPI
+│   └── database/               # Solo PostgreSQL
+│       └── docker-compose.yaml
+├── env.yaml                    # Dipendenze Conda
+└── .env.example                # Template variabili d'ambiente
+```
+
+---
+
+## Variabili d'ambiente
+
+| Variabile | Default | Descrizione |
+|-----------|---------|-------------|
+| `DB_HOST` | `localhost` | Host PostgreSQL |
+| `DB_PORT` | `5432` | Porta PostgreSQL |
+| `DB_USER` | `fanta_db_username` | Utente PostgreSQL |
+| `DB_PASSWORD` | `fanta_db_password` | Password PostgreSQL |
+| `FANTA_USERNAME` | — | Username fantacalcio.it |
+| `FANTA_PSW` | — | Password fantacalcio.it |
+| `API_KEY_PRIVATE` | `change-me-in-production` | Chiave per endpoint privati |
+| `CORS_ORIGINS` | `["http://localhost:4200"]` | Origini CORS ammesse |
+
+---
+
+## Roadmap
+
+- [x] ETL pipeline — import stagioni da fantacalcio.it
+- [x] REST API FastAPI con endpoint pubblici e privati
+- [x] Formazioni ideali per modulo tattico
+- [x] Docker Compose stack completo
+- [x] Test suite (unit + integrazione)
+- [ ] Frontend Angular
+
+---
+
+## Contribuire
+
+1. Fork del repository
+2. Crea un branch: `git checkout -b feat/nome-feature`
+3. Commit delle modifiche: `git commit -m 'feat: descrizione'`
+4. Push: `git push origin feat/nome-feature`
+5. Apri una Pull Request
+
+---
+
+## Contatti
+
+**Daniele Uboldi** — daniele.uboldi.job@gmail.com
+
+## Licenza
+
+[MIT License](https://choosealicense.com/licenses/mit/)
