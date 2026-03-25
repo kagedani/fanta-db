@@ -1,29 +1,77 @@
-version: '3.7'
+version: '3.8'
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Stack completo: Database + API FastAPI + Frontend Angular
+#
+# Uso:
+#   cp .env.example .env      # prima volta
+#   docker compose up -d      # avvia tutto
+#   docker compose up -d --build  # rebuild dopo modifiche al codice
+#
+# URL dopo l'avvio:
+#   Frontend:  http://localhost
+#   API docs:  http://localhost/api/docs  (proxied da nginx)
+#   API diretta (dev): http://localhost:8000
+# ─────────────────────────────────────────────────────────────────────────────
 
 services:
 
-  fanta-db-app:
-    build: 
-      context: ./../../
-      dockerfile: ./docker-compose/all/Dockerfile
-    command: python3 /app/main.py &
-    environment:
-      - DB_HOST=fanta_db
-      - FANTA_USERNAME=<USERNAME>
-      - FANTA_PSW=<PASSWORD>
-    container_name: dc-fanta-db-app
-  
+  # ── PostgreSQL ──────────────────────────────────────────────────────────────
   fanta_db:
     image: postgres:15.3-alpine
+    container_name: dc-fanta-db
     volumes:
       - fanta_db_data:/var/lib/postgresql/data/
     ports:
-      - 5432:5432
+      - "5432:5432"
     environment:
-      - POSTGRES_USER=fanta_db_username
-      - POSTGRES_PASSWORD=fanta_db_password
+      - POSTGRES_USER=${DB_USER:-fanta_db_username}
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-fanta_db_password}
       - POSTGRES_DB=fanta_db
-    container_name: dc-fanta-db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-fanta_db_username} -d fanta_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # ── FastAPI Backend ─────────────────────────────────────────────────────────
+  fanta-api:
+    build:
+      context: ./../../
+      dockerfile: ./docker-compose/all/Dockerfile
+    container_name: dc-fanta-api
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    working_dir: /app
+    ports:
+      - "8000:8000"
+    environment:
+      - DB_HOST=fanta_db
+      - DB_PORT=5432
+      - DB_NAME=fanta_db
+      - DB_USER=${DB_USER:-fanta_db_username}
+      - DB_PASSWORD=${DB_PASSWORD:-fanta_db_password}
+      - FANTA_USERNAME=${FANTA_USERNAME}
+      - FANTA_PSW=${FANTA_PSW}
+      - API_KEY_PRIVATE=${API_KEY_PRIVATE:-change-me-in-production}
+      # In produzione nginx fa da proxy, Angular non chiama l'API direttamente
+      - CORS_ORIGINS=${CORS_ORIGINS:-["http://localhost","http://localhost:4200"]}
+    depends_on:
+      fanta_db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ── Frontend Angular (nginx) ────────────────────────────────────────────────
+  fanta-fe:
+    build:
+      context: ./../../frontend
+      dockerfile: Dockerfile
+    container_name: dc-fanta-fe
+    ports:
+      - "80:80"
+    depends_on:
+      - fanta-api
+    restart: unless-stopped
 
 volumes:
   fanta_db_data:
